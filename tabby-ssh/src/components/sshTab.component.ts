@@ -215,7 +215,7 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
         modal.session = this.sshSession!
     }
 
-    async canClose (): Promise<boolean> {
+    async canClose (): Promise<boolean|'confirmed'> {
         if (!this.session?.open) {
             return true
         }
@@ -233,7 +233,7 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
                 defaultId: 0,
                 cancelId: 1,
             },
-        )).response === 0
+        )).response === 0 && 'confirmed'
     }
 
     async openSFTP (): Promise<void> {
