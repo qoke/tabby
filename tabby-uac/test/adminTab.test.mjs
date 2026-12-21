@@ -27,9 +27,10 @@ const SCRIPT = [
     `'size ' + [Console]::WindowWidth + 'x' + [Console]::WindowHeight`,
     `'=' * ${LONG_LINE}`,
     `Write-Progress -Activity Installing -Status 'Step 18 of 40' -PercentComplete 45`,
-    // split, so that only the output has it whole
+    // markers split, so that only the output has them whole
     `'waiting ' + 'for x'`,
     `while ([Console]::ReadKey($true).KeyChar -ne 'x') { }`,
+    `'got ' + 'x'`,
 ].join('; ')
 
 // As tabby-local's session.ts and tabby-terminal's xtermFrontend.ts choose them
@@ -47,6 +48,12 @@ function screen (term) {
 
 function sleep (ms) {
     return new Promise(resolve => setTimeout(resolve, ms))
+}
+
+async function waitFor (condition, ms) {
+    for (let waited = 0; !condition() && waited < ms; waited += 100) {
+        await sleep(100)
+    }
 }
 
 describe('UAC.exe in a tab started as administrator', { skip: process.platform !== 'win32' && 'Windows only', timeout: 120000 }, () => {
@@ -79,33 +86,30 @@ describe('UAC.exe in a tab started as administrator', { skip: process.platform !
             output += data.toString()
             term.write(data)
         })
-        const exit = new Promise(resolve => pty.onExit(() => {
+        pty.onExit(() => {
             exited = true
-            resolve()
-        }))
+        })
         // Like the tab, answer the ConPTY's cursor position requests, and send the size again after a second
         term.onData(data => exited || pty.write(data))
         setTimeout(() => exited || pty.resize(COLUMNS, ROWS), 1000)
 
-        for (let waited = 0; !output.includes('waiting for x'); waited += 100) {
-            if (exited || waited >= 90000) {
-                assert.fail(`PowerShell did not get to the end of the script:\n${screen(term).join('\n')}`)
-            }
-            await sleep(100)
+        await waitFor(() => exited || output.includes('waiting for x'), 90000)
+        if (exited || !output.includes('waiting for x')) {
+            assert.fail(`PowerShell did not get to the end of the script:\n${screen(term).join('\n')}`)
         }
         await sleep(1000)
         await new Promise(resolve => term.write('', resolve))
         lines = screen(term)
         wraparound = term.modes.wraparoundMode
-        if (!exited) {
-            pty.write('x')
-            await Promise.race([exit, new Promise(resolve => setTimeout(resolve, 15000).unref())])
-        }
+        // Let the script end, so that ending the tab below leaves no elevated shell behind
+        exited || pty.write('x')
+        await waitFor(() => exited || output.includes('got x'), 10000)
+        await sleep(500)
     })
 
     after(() => {
         if (pty && !exited) {
-            // The elevated UAC.exe and the shell in it outlive the one that node-pty kills
+            // The tab does not close when its shell exits: both UAC.exe processes stay, so end them
             try {
                 execFileSync('taskkill', ['/F', '/T', '/PID', String(pty.pid)], { stdio: 'ignore' })
             } catch { }
