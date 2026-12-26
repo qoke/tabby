@@ -1,0 +1,4 @@
+debug1: process_sign: ready to sign with key ED25519-SK, provider ./sk-dummy.so: msg len 5, compat 0x0
+debug1: sshsk_sign: provider "./sk-dummy.so", key ED25519-SK, flags 0x01
+debug1: sshsk_open: provider ./sk-dummy.so implements version 0x000a0000
+debug1: main: reply len 111

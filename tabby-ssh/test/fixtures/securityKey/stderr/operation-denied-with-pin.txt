@@ -1,0 +1,8 @@
+debug1: process_sign: ready to sign with key ECDSA-SK, provider internal: msg len 5, compat 0x0
+debug1: sshsk_sign: provider "internal", key ECDSA-SK, flags 0x05 with-pin
+debug1: sk_probe: 1 device(s) detected
+debug1: sk_probe: selecting sk by touch
+debug1: ssh_sk_sign: fido_dev_get_assert: FIDO_ERR_OPERATION_DENIED
+debug1: sshsk_sign: sk_sign failed with code -3
+debug1: ssh-sk-helper: Signing failed: incorrect passphrase supplied to decrypt private key
+debug1: main: reply len 8

@@ -55,3 +55,11 @@ keyboard-interactive-auth-panel.bg-dark(
     (click)='$event.stopPropagation()',
     (done)='activeKIPrompt = null; frontend?.focus()'
 )
+
+security-key-prompt-panel.bg-dark.text-break.flex-shrink-0.mh-100.overflow-auto(
+    *ngIf='activeSecurityKeyPrompt?.visible',
+    [prompt]='activeSecurityKeyPrompt',
+    [tabHasFocus]='hasFocus',
+    (click)='$event.stopPropagation()',
+    (done)='frontend?.focus()'
+)

@@ -16,6 +16,8 @@ import { SFTPSession } from './sftp'
 import { SSHAlgorithmType, SSHProfile, AutoPrivateKeyLocator, PortForwardType } from '../api'
 import { ForwardedPort } from './forwards'
 import { X11Socket } from './x11'
+import { parseSecurityKeyFile, isSecurityKeyAlgorithm, authenticateWithSecurityKey, agentHoldsSecurityKey, securityKeyAgentFailureHint } from './securityKeyAuth'
+import type { SecurityKeyPrompt } from '../securityKey/prompt'
 import { supportedAlgorithms } from '../algorithms'
 import { requestShellPTY, SSHShellChannelOptions } from './shellChannel'
 import * as russh from 'russh'
@@ -107,6 +109,7 @@ export class SSHSession {
     get serviceMessage$ (): Observable<string> { return this.serviceMessage }
     get keyboardInteractivePrompt$ (): Observable<KeyboardInteractivePrompt> { return this.keyboardInteractivePrompt }
     get willDestroy$ (): Observable<void> { return this.willDestroy }
+    get securityKeyPrompt$ (): Observable<SecurityKeyPrompt> { return this.securityKeyPrompt }
 
     activePrivateKey: russh.KeyPair|null = null
     authUsername: string|null = null
@@ -119,6 +122,8 @@ export class SSHSession {
     private serviceMessage = new Subject<string>()
     private keyboardInteractivePrompt = new Subject<KeyboardInteractivePrompt>()
     private willDestroy = new Subject<void>()
+    private securityKeyPrompt = new Subject<SecurityKeyPrompt>()
+    private keysPlannedAt = 0
 
     private passwordStorage: PasswordStorageService
     private ngbModal: NgbModal
@@ -160,6 +165,7 @@ export class SSHSession {
     }
 
     private addPublicKeyAuthMethod (name: string, contents: Buffer) {
+        this.keysPlannedAt = Date.now()
         this.allAuthMethods.push({
             type: 'publickey',
             name,
@@ -738,6 +744,23 @@ export class SSHSession {
                 }
             }
             if (method.type === 'publickey') {
+                const securityKey = parseSecurityKeyFile(method.contents)
+                if (securityKey) {
+                    const result = await authenticateWithSecurityKey(this, this.injector, {
+                        name: method.name,
+                        contents: method.contents,
+                        file: securityKey,
+                        plannedAt: this.keysPlannedAt,
+                        prompts: this.securityKeyPrompt,
+                    })
+                    if (result instanceof russh.AuthenticatedSSHClient) {
+                        return result
+                    }
+                    if (result) {
+                        updateAuthPlan(result)
+                    }
+                    continue
+                }
                 try {
                     const key = await this.loadPrivateKey(method.name, method.contents)
                     this.emitServiceMessage(`Trying private key: ${method.name}`)
@@ -800,7 +823,11 @@ export class SSHSession {
                 }
             }
             if (method.type === 'agent') {
+                const securityKey = method.publicKey && isSecurityKeyAlgorithm(method.publicKey.algorithm()) ? method.publicKey : null
                 try {
+                    if (securityKey && !await agentHoldsSecurityKey(this, method, securityKey)) {
+                        continue
+                    }
                     const result = method.publicKey ? await this.ssh.authenticateWithAgentIdentity(this.authUsername, method, method.publicKey) : await this.ssh.authenticateWithAgent(this.authUsername, method)
                     if (result instanceof russh.AuthenticatedSSHClient) {
                         return result
@@ -809,6 +836,9 @@ export class SSHSession {
                 } catch (e) {
                     const identitySuffix = method.publicKey ? ` with identity ${method.publicKey.fingerprint()}` : ''
                     this.emitServiceMessage(colors.bgYellow.yellow.black(' ! ') + ` Failed to authenticate using agent${identitySuffix}: ${e}`)
+                    if (securityKey) {
+                        this.emitServiceMessage(securityKeyAgentFailureHint(securityKey))
+                    }
                     continue
                 }
             }

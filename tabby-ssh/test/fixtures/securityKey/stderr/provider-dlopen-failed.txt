@@ -1,0 +1,3 @@
+debug1: process_sign: ready to sign with key ED25519-SK, provider ./not-loadable.so: msg len 5, compat 0x0
+debug1: sshsk_sign: provider "./not-loadable.so", key ED25519-SK, flags 0x01
+Provider "./not-loadable.so" dlopen failed: ./not-loadable.so: file too short

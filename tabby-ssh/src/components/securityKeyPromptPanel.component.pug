@@ -1,0 +1,71 @@
+.d-flex
+    strong(translate) Security key
+    .ms-2 {{prompt.info.user}}@{{prompt.info.host}}
+    .ms-auto(
+        translate='{seconds} s left',
+        [translateParams]='{ seconds: secondsLeft }'
+    )
+div {{prompt.info.keyName}} &middot; {{prompt.info.fingerprint}}
+
+ng-container(*ngIf='prompt.state.kind === "queued"')
+    strong.mt-2(translate) Waiting for the security key
+    div(translate) Another login is using it. This login continues when that one is done.
+
+ng-container(*ngIf='prompt.state.kind === "touch"')
+    strong.mt-2(translate) Touch your security key
+    div(*ngIf='!prompt.state.afterPin', translate) It blinks when it is ready.
+    div(
+        *ngIf='prompt.state.afterPin',
+        translate='The PIN was sent. The key blinks when it is ready. If more than one key blinks, touch the one that holds {name}.',
+        [translateParams]='{ name: prompt.info.keyName }'
+    )
+
+ng-container(*ngIf='prompt.state.kind === "pin"')
+    strong.mt-2(translate) Enter the PIN of your security key
+    div(
+        translate="The security key that holds {name} asks for its PIN. A wrong PIN uses up one of the key's few attempts, so make sure the right key is plugged in. The PIN goes to the key once and is not saved.",
+        [translateParams]='{ name: prompt.info.keyName }'
+    )
+    input.form-control.mt-2(
+        #control,
+        type='password',
+        autocomplete='off',
+        [placeholder]='"PIN"|translate',
+        (keydown)='keepFromHotkeys($event)',
+        (keyup)='keepFromHotkeys($event)',
+        (keydown.enter)='sendPin()',
+        [ngModel]='pin',
+        (ngModelChange)='pinChanged($event)'
+    )
+    .text-danger.mt-2(*ngIf='refusal === "bad-length"', translate) A security key PIN has 4 to 63 characters.
+    .text-danger.mt-2(*ngIf='refusal === "typed-ahead"', translate) Not sent, because typing started as this field appeared. Enter the PIN.
+    .text-danger.mt-2(*ngIf='refusal === "one-time-password"', translate) Not sent: that was a one-time password from the key, not its PIN. Enter the PIN first, then touch the key.
+
+ng-container(*ngIf='prompt.state.kind === "absent"')
+    strong.mt-2(translate) Security key not found
+    div(
+        translate='Tabby found no security key that holds {name}. Plug it in, then choose Try again. If another program is using it, wait until it stops blinking.',
+        [translateParams]='{ name: prompt.info.keyName }'
+    )
+
+ng-container(*ngIf='prompt.state.kind === "no-answer"')
+    strong.mt-2(translate) The security key did not answer
+    div(translate) It may have stopped waiting for your touch, or it is busy with an earlier login or another program. Wait until it stops blinking, then choose Try again.
+
+//- Skip and Cancel stay where they are when the button on the right comes and goes, so a double click hits neither
+.d-flex.mt-3
+    button.btn.btn-secondary.me-3((click)='skip()', translate) Skip this key
+    button.btn.btn-secondary((click)='cancel()', translate) Cancel login
+    .ms-auto
+    button.btn.btn-primary(
+        *ngIf='prompt.state.kind === "pin"',
+        [disabled]='pin.length < 4',
+        (click)='sendPin()',
+        translate
+    ) Send PIN
+    button.btn.btn-primary(
+        #control,
+        *ngIf='prompt.state.kind === "absent" || prompt.state.kind === "no-answer"',
+        (click)='tryAgain()',
+        translate
+    ) Try again

@@ -11,6 +11,8 @@ export class SSHConfigProvider extends ConfigProvider {
             x11Display: null,
             knownHosts: [],
             verifyHostKeys: true,
+            securityKeyHelper: null,
+            securityKeyProvider: null,
         },
         hotkeys: {
             'restart-ssh-session': [],
