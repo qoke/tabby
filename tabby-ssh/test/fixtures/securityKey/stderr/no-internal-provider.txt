@@ -1,0 +1,5 @@
+debug1: process_sign: ready to sign with key ED25519-SK, provider internal: msg len 5, compat 0x0
+debug1: sshsk_sign: provider "internal", key ED25519-SK, flags 0x01
+internal security key support not enabled
+debug1: ssh-sk-helper: Signing failed: invalid format
+debug1: main: reply len 8

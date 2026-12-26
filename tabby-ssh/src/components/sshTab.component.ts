@@ -7,6 +7,7 @@ import { GetRecoveryTokenOptions, Platform, ProfilesService, RecoveryToken } fro
 import { BaseTerminalTabComponent, ConnectableTerminalTabComponent } from 'tabby-terminal'
 import { SSHService } from '../services/ssh.service'
 import { KeyboardInteractivePrompt, SSHSession } from '../session/ssh'
+import type { SecurityKeyPrompt } from '../securityKey/prompt'
 import { SSHPortForwardingModalComponent } from './sshPortForwardingModal.component'
 import { SSHProfile } from '../api'
 import { SSHShellSession } from '../session/shell'
@@ -28,6 +29,9 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
     session: SSHShellSession|null = null
     sftpPanelVisible = false
     sftpPath = '/'
+    activeSecurityKeyPrompt: SecurityKeyPrompt|null = null
+    /** Those of the newest connection attempt, its jump hosts included */
+    private securityKeyPrompts: SecurityKeyPrompt[] = []
     enableToolbar = true
     activeKIPrompt: KeyboardInteractivePrompt|null = null
 
@@ -62,7 +66,7 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
         super.ngOnInit()
     }
 
-    async setupOneSession (injector: Injector, profile: SSHProfile, multiplex = true): Promise<SSHSession> {
+    async setupOneSession (injector: Injector, profile: SSHProfile, multiplex = true, prompts = this.securityKeyPrompts): Promise<SSHSession> {
         let session = await this.sshMultiplexer.getSession(profile)
         if (!multiplex || !session || !profile.options.reuseSession) {
             session = new SSHSession(injector, profile)
@@ -79,6 +83,7 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
                     this.injector,
                     this.profilesService.getConfigProxyForProfile<SSHProfile>(jumpConnection),
                     multiplex,
+                    prompts,
                 )
 
                 jumpSession.ref()
@@ -101,8 +106,8 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
                         originatorPort: 0,
                     })
                 } catch (err) {
-                    // A failure on a reused connection is retried on a fresh one first
-                    if (!multiplex) {
+                    // A failure on a reused connection is retried on a fresh one first, but not after a security key prompt
+                    if (!multiplex || prompts.some(x => x.noRetry)) {
                         this.notifications.error(
                             this.translate.instant(_('Could not set up port forward on {host}'), { host: jumpConnection.name }),
                             err.toString(),
@@ -130,6 +135,18 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
         })
 
         if (!session.open) {
+            // Not one of the session handlers, which go when another attempt of this tab opens its shell first
+            const promptSubscription = session.securityKeyPrompt$.subscribe(prompt => {
+                prompt.attach(this.destroyed$)
+                prompts.push(prompt)
+                if (prompts === this.securityKeyPrompts) {
+                    this.activeSecurityKeyPrompt = prompt
+                } else {
+                    // The tab has started a newer attempt since
+                    prompt.supersede()
+                }
+            })
+
             this.write('\r\n' + colors.black.bgWhite(' SSH ') + ` Connecting to ${session.profile.name}\r\n`)
 
             this.startSpinner(this.translate.instant(_('Connecting')))
@@ -141,6 +158,7 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
             } finally {
                 tabSubscription.unsubscribe()
                 this.stopSpinner()
+                promptSubscription.unsubscribe()
             }
 
             this.sshMultiplexer.addSession(session)
@@ -158,8 +176,8 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
         }
     }
 
-    private async initializeSessionMaybeMultiplex (multiplex = true): Promise<void> {
-        this.sshSession = await this.setupOneSession(this.injector, this.profile, multiplex)
+    private async initializeSessionMaybeMultiplex (multiplex: boolean, prompts: SecurityKeyPrompt[]): Promise<void> {
+        this.sshSession = await this.setupOneSession(this.injector, this.profile, multiplex, prompts)
         const session = new SSHShellSession(this.injector, this.sshSession, this.profile)
 
         this.setSession(session)
@@ -176,15 +194,21 @@ export class SSHTabComponent extends ConnectableTerminalTabComponent<SSHProfile>
 
     async initializeSession (): Promise<void> {
         await super.initializeSession()
+        // A new connection attempt ends one of this tab that is still asking for its security key
+        this.securityKeyPrompts.forEach(x => x.supersede())
+        const prompts: SecurityKeyPrompt[] = this.securityKeyPrompts = []
+        const firstTry = this.initializeSessionMaybeMultiplex(true, prompts)
         try {
-            await this.initializeSessionMaybeMultiplex(true)
+            await firstTry
         } catch {
             if (!this.frontend) {
                 // The tab has been closed
                 return
             }
             try {
-                await this.initializeSessionMaybeMultiplex(false)
+                // Once the user has been asked for the security key, the first failure stands. Only they decide
+                // to go through that again
+                await (prompts.some(x => x.noRetry) ? firstTry : this.initializeSessionMaybeMultiplex(false, prompts))
             } catch (e) {
                 console.error('SSH session initialization failed', e)
                 this.write(colors.black.bgRed(' X ') + ' ' + colors.red(e.message) + '\r\n')

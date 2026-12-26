@@ -1,0 +1,3 @@
+dyld[4242]: Library not loaded: /opt/homebrew/opt/libfido2/lib/libfido2.1.dylib
+  Referenced from: <6E2F8A51-3C0B-3D4E-9A77-1B2C3D4E5F60> /opt/homebrew/Cellar/openssh/10.2p1/libexec/ssh-sk-helper
+  Reason: tried: '/opt/homebrew/opt/libfido2/lib/libfido2.1.dylib' (no such file), '/System/Volumes/Preboot/Cryptexes/OS/opt/homebrew/opt/libfido2/lib/libfido2.1.dylib' (no such file), '/opt/homebrew/opt/libfido2/lib/libfido2.1.dylib' (no such file)
